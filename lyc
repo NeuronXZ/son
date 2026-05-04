@@ -1,4 +1,4 @@
--- Bundled by luabundle {"luaVersion":"5.1","version":"1.6.0"}
+-- Bundled by luabundle {"luaVersion":"5.1","version":"1.7.0"}
 local __bundle_require, __bundle_loaded, __bundle_register, __bundle_modules = (function(superRequire)
 	local loadingPlaceholder = {[{}] = true}
 
@@ -6088,8 +6088,8 @@ end)
 ---Fetch human controller.
 ---@return table?
 InputClient.getHumanController = LPH_NO_VIRTUALIZE(function()
-	---@note: Shouldn't be too many connections to PreAnimation.
-	for _, connection in next, getconnections(runService.PreAnimation) do
+	---@note: Shouldn't be too many connections to PreSimulation.
+	for _, connection in next, getconnections(runService.PreSimulation) do
 		local func = connection.Function
 		if not func then
 			continue
@@ -6283,7 +6283,7 @@ InputClient.dodge = LPH_NO_VIRTUALIZE(function(options)
 	if not dodge then
 		return Logger.warn("Cannot dodge without dodge remote.")
 	end
-	
+
 	local stopDodge = KeyHandling.getRemote("StopDodge")
 	if not stopDodge then
 		return Logger.warn("Cannot dodge without stop dodge remote.")
@@ -6293,7 +6293,7 @@ InputClient.dodge = LPH_NO_VIRTUALIZE(function(options)
 	if not inputData then
 		return Logger.warn("Cannot dodge without input data.")
 	end
-	
+
 	local effectReplicator = replicatedStorage:FindFirstChild("EffectReplicator")
 	if not effectReplicator then
 		return Logger.warn("Cannot dodge without effect replicator.")
@@ -6308,7 +6308,7 @@ InputClient.dodge = LPH_NO_VIRTUALIZE(function(options)
 		dodge:FireServer("roll", nil, nil, false)
 
 		-- Delay required for extra dodge frames.
-		task.wait(.15)
+		task.wait(0.15)
 
 		return stopDodge:FireServer(inputData, effectReplicatorModule:HasEffect("LightAttack"), true)
 	end
@@ -19480,6 +19480,7 @@ local deletedPlaybackData = {}
 local mobAnimations = {}
 
 -- Current wisp string & position.
+local WISP_INPUT_MAP = { Z = 1, X = 2, C = 3, V = 4 }
 local cws = nil
 local cwp = nil
 
@@ -19793,17 +19794,9 @@ local hssp = LPH_NO_VIRTUALIZE(function(position, str)
 		return
 	end
 
-	local playerGui = localPlayer:FindFirstChild("PlayerGui")
-	if not playerGui then
-		return
-	end
-
-	local spellGui = playerGui:FindFirstChild("SpellGui")
-	if not spellGui then
-		return
-	end
-
-	local spellInput = spellGui:FindFirstChild("SpellInput")
+	local mantras = replicatedStorage:FindFirstChild("Requests")
+	mantras = mantras and mantras:FindFirstChild("Mantras")
+	local spellInput = mantras and mantras:FindFirstChild("RitualSpellInput")
 	if not spellInput then
 		return
 	end
@@ -19831,7 +19824,7 @@ local hssp = LPH_NO_VIRTUALIZE(function(position, str)
 	autoWispLocked = true
 	lastAutoWispUpdate = os.clock()
 
-	spellInput:FireServer(character)
+	spellInput:FireServer(WISP_INPUT_MAP[character] or character)
 end)
 
 ---Update defenders.
@@ -20021,17 +20014,12 @@ function Defense.init()
 		mobAnimations[animation.AnimationId] = animation
 	end
 
-	-- Local player.
-	local localPlayer = players.LocalPlayer
-	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local spellGui = playerGui:WaitForChild("SpellGui")
-
 	-- Requests.
 	local requests = replicatedStorage:WaitForChild("Requests")
 	local clientEffect = requests:WaitForChild("ClientEffect")
 	local clientEffectLarge = requests:WaitForChild("ClientEffectLarge")
 	local clientEffectDirect = requests:WaitForChild("ClientEffectDirect")
-	local spell = spellGui:WaitForChild("SpellInput")
+	local spell = requests:WaitForChild("Mantras"):WaitForChild("RitualSpellInput")
 
 	-- Signals.
 	local gameDescendantAdded = Signal.new(game.DescendantAdded)
@@ -68130,27 +68118,7 @@ local function hasNetworkOwnership(part)
 		return false
 	end
 
-	if getexecutorname():match("AWP") then
-		return exploitFallback(part)
-	end
-
-	if getexecutorname():match("Volcano") then
-		return exploitFallback(part)
-	end
-
-	if not clientSuccess then
-		return exploitFallback(part)
-	end
-
-	local partSuccess, partPeerId = pcall(function()
-		return gethiddenproperty(part, "NetworkOwnerV3")
-	end)
-
-	if not partSuccess then
-		return exploitFallback(part)
-	end
-
-	return partPeerId == clientPeerId
+	return exploitFallback(part)
 end
 
 return LPH_NO_VIRTUALIZE(function()
@@ -68437,6 +68405,7 @@ return LPH_NO_VIRTUALIZE(function()
 
 	-- Variables.
 	local originalTags = nil
+	local modified = false
 
 	-- Constants.
 	local EXPECTED_EMOTE_CHILDREN = 20 + 1
@@ -68463,14 +68432,24 @@ return LPH_NO_VIRTUALIZE(function()
 			return
 		end
 
-		local mainFrame = gestureGui:FindFirstChild("MainFrame")
-		local gestureScroll = mainFrame and mainFrame:FindFirstChild("GestureScroll")
-		if not gestureScroll then
+		local gestureFrame = gestureGui:FindFirstChild("GestureFrame")
+    if not gestureFrame then
 			return
 		end
 
-		local starterGestureGui = starterGui:FindFirstChild("GestureGui")
-		if not starterGestureGui then
+		local commFrame = gestureFrame:FindFirstChild("CommFrame")
+		if not commFrame then
+			return
+		end
+
+		local commScroll = commFrame and commFrame:FindFirstChild("GestureScroll")
+		if not commScroll then
+			return
+		end
+
+		local mainFrame = gestureFrame:FindFirstChild("MainFrame")
+		local gestureScroll = mainFrame and mainFrame:FindFirstChild("GestureScroll")
+		if not gestureScroll then
 			return
 		end
 
@@ -68490,10 +68469,22 @@ return LPH_NO_VIRTUALIZE(function()
 			return
 		end
 
-		gestureGui:Destroy()
+		for _, instance in next, gestureScroll:GetDescendants() do
+			if not instance:IsA("UIListLayout") and not instance:IsA("UIPadding") then
+				instance:Destroy()
+			end
+		end
 
-		local newGestureGui = starterGestureGui:Clone()
+		for _, instance in next, commScroll:GetDescendants() do
+			if not instance:IsA("UIListLayout") and not instance:IsA("UIPadding") then
+				instance:Destroy()
+			end
+		end
+
+		local newGestureGui = gestureGui:Clone()
+		gestureGui:Destroy()
 		newGestureGui.Parent = playerGui
+		modified = true
 	end
 
 	---Reset emote spoofer.
@@ -68508,12 +68499,40 @@ return LPH_NO_VIRTUALIZE(function()
 		end
 
 		for _, tag in next, EMOTE_SPOOFER_TAGS do
-			if not originalTags[tag] then
+			if originalTags[tag] then
 				continue
 			end
 
 			collectionService:RemoveTag(localPlayer, tag)
 		end
+
+		if not modified then
+			return
+		end
+
+		local playerGui = localPlayer.PlayerGui
+		if not playerGui then
+			return
+		end
+
+		local gestureGui = playerGui:FindFirstChild("GestureGui")
+		if not gestureGui then
+			return
+		end
+
+		local clientStarterGui = replicatedStorage:FindFirstChild("ClientStarterGui")
+		if not clientStarterGui then
+			return
+		end
+
+		local copyGestureGui = clientStarterGui:FindFirstChild("GestureGui")
+		if not copyGestureGui then
+			return
+		end
+
+		gestureGui:Destroy()
+		copyGestureGui:Clone().Parent = playerGui
+		modified = false
 	end
 
 	---Update freestyler band spoof.
@@ -69137,10 +69156,10 @@ return LPH_NO_VIRTUALIZE(function()
 			)
 		end
 
-		local backpack = player:FindFirstChild("Backpack")
-		if not backpack then
+		local ssvPassives = character:GetAttribute("ssv_Passives")
+		if not ssvPassives then
 			return Logger.notify(
-				"Failed to steal build from '%s' because their backpack does not exist.",
+				"Failed to steal build from '%s' because they don't have ssv_Passives attribute.",
 				fetchName(player)
 			)
 		end
@@ -69149,6 +69168,14 @@ return LPH_NO_VIRTUALIZE(function()
 		if not humanoid then
 			return Logger.notify(
 				"Failed to steal build from '%s' because their humanoid does not exist.",
+				fetchName(player)
+			)
+		end
+
+		local backpack = player:FindFirstChild("Backpack")
+		if not backpack then
+			return Logger.notify(
+				"Failed to steal build from '%s' because their backpack does not exist.",
 				fetchName(player)
 			)
 		end
@@ -69254,57 +69281,50 @@ return LPH_NO_VIRTUALIZE(function()
 		local notes = {}
 
 		-- Fix data.
-		for _, instance in next, backpack:GetChildren() do
-			local filtered = string.gsub(instance.Name, "Talent:", "")
+		local filtered = ssvPassives:split(";") or {}
 
-			if filtered:match("Murmur") then
-				meta.Murmur = filtered:gsub("Murmur: ", "")
+		for _, child in next, backpack:GetChildren() do
+			if child.Name:match("Resonance:") then
+				meta.Bell = child.Name:gsub("Resonance:", "")
 			end
 
-			if filtered:match("Oath") then
-				meta.Oath = filtered:gsub("Oath: ", "")
+            if child.Name:match("Mantra") and child:GetAttribute("DisplayName") then
+                notes[#notes + 1] = (child.Name:match("RecalledMantra") and "[RECALLED MANTRA]" or "[USED MANTRA]")
+                    .. " "
+                    .. (child:GetAttribute("RichStats") or "NO RICH STATS?")
+                    .. "\n"
+
+                if child.Name:match("RecalledMantra") then
+                    continue
+                end
+
+                data.mantras[#data.mantras + 1] = child:GetAttribute("DisplayName")
+                data.content.mantraModifications[child:GetAttribute("DisplayName")] = {}
+            end
+
+			if child.Name == "Weapon" then
+				notes[#notes + 1] = "[USED WEAPON] " .. child:GetAttribute("RichStats")
+			end
+		end
+
+		for _, passive in next, filtered do
+			if passive:match("Murmur:") then
+				meta.Murmur = passive:gsub("Murmur: ", "")
 			end
 
-			if filtered:match("Resonance") then
-				meta.Bell = filtered:gsub("Resonance:", "")
+			if passive:match("Oath:") then
+				meta.Oath = passive:gsub("Oath: ", "")
 			end
 
-			if filtered:match("Boon") then
-				stats["boon" .. boonIdx] = filtered:gsub("Boon:", "")
-				boonIdx = boonIdx + 1
-			end
-
-			if filtered:match("Flaw") then
-				stats["flaw" .. flawIdx] = filtered:gsub("Flaw:", "")
-				flawIdx = flawIdx + 1
-			end
-
-			if filtered:match("Mantra") and instance:GetAttribute("DisplayName") then
-				notes[#notes + 1] = (filtered:match("RecalledMantra") and "[RECALLED MANTRA]" or "[USED MANTRA]")
-					.. " "
-					.. (instance:GetAttribute("RichStats") or "NO RICH STATS?")
-					.. "\n"
-
-				if filtered:match("RecalledMantra") then
-					continue
-				end
-
-				data.mantras[#data.mantras + 1] = instance:GetAttribute("DisplayName")
-				data.content.mantraModifications[instance:GetAttribute("DisplayName")] = {}
-			end
-
-			if instance.Name == "Weapon" then
-				notes[#notes + 1] = "[USED WEAPON] " .. (instance:GetAttribute("RichStats") or filtered)
-			end
-
-			if instance.Name:match("Talent") then
-				data.talents[#data.talents + 1] = filtered
-			end
+			data.talents[#data.talents + 1] = passive
 		end
 
 		for _, instance in next, character:GetChildren() do
 			if instance.Name == "Ring" then
-				notes[#notes + 1] = string.format("[EQUIPPED RING] %s\n", instance:GetAttribute("DisplayName"))
+				local ringName = instance:GetAttribute("DisplayName")
+					or instance:GetAttribute("EquipmentRef")
+					or instance.Name
+				notes[#notes + 1] = string.format("[EQUIPPED RING] %s\n", ringName)
 					.. (instance:GetAttribute("RichStats") or instance.Name)
 			end
 
@@ -78836,6 +78856,11 @@ local oldIndex = nil
 local oldPrint = nil
 local oldWarn = nil
 local oldHasEffect = nil
+local oldProtectedCall = nil
+local oldGetKey = nil
+
+-- Cached hooked function.
+local khGetKey = nil
 
 -- InputClient caching.
 local lastCallingFunction = nil
@@ -79636,7 +79661,7 @@ local onNewIndex = LPH_NO_VIRTUALIZE(function(...)
 	if Configuration.expectToggleValue("NoClip") and Configuration.expectToggleValue("Fly") then
 		if index == "ActiveController" then
 			if self.Parent then
-				local airController = self.Parent:FindFirstChild("AirController")
+				local airController = self:FindFirstChild("AirController")
 				return oldNewIndex(self, index, airController or value)
 			end
 		end
@@ -79658,6 +79683,13 @@ end)
 ---On to string.
 ---@return any
 local onToString = LPH_NO_VIRTUALIZE(function(...)
+	local args = { ... }
+
+	if args[1] == "EEKEWAEJIWAJDOIWAJDIOJAWDIOJAWODJOAIW" then
+		Logger.warn("Crash was attempted.")
+		return coroutine.yield()
+	end
+
 	if os.clock() - lastFunctionCacheAttempt <= 0.5 then
 		return oldToString(...)
 	end
@@ -79774,6 +79806,103 @@ function Hooking.init()
 
 	effectReplicatorModule.HasEffect = onHasEffect
 
+	---@note: This new addition is as a reuslt of a new roblox / exploit update which blocks .__index from being triggered for these cases.
+	--- Normally, you can hook 'pcall' or ('__index' with this direct type of hook) but they are unperformant.
+	--- So, we replace KeyHandler calls with their safe variants while the script runs.
+
+	local replicatedStorage = game:GetService("ReplicatedStorage")
+	local modules = replicatedStorage:WaitForChild("Modules")
+	local clientManager = modules:WaitForChild("ClientManager")
+	local keyHandler = clientManager:WaitForChild("KeyHandler")
+	local keyHandlerModule = require(keyHandler)
+
+	local spoofedKeyHandlerCall = LPH_NO_VIRTUALIZE(function(func, ...)
+		local gameMetatable = getrawmetatable(game)
+
+		setreadonly(gameMetatable, false)
+
+		local oldGameMetatableIndex = gameMetatable.__index
+		local oldProtectedCall = nil
+		local oldGetFunctionEnvironment = nil
+
+		gameMetatable.__index = newcclosure(function(...)
+			local args = { ... }
+			local index = args[2]
+
+			if index == "HttpGet\000" then
+				return error("KeyHandler - Lycoris On Top")
+			end
+
+			return oldGameMetatableIndex(...)
+		end)
+
+		local lastErrorLevel = nil
+
+		oldGetFunctionEnvironment = hookfunction(getfenv, function(...)
+			return getrenv()
+		end)
+
+		oldError = hookfunction(error, function(...)
+			local args = { ... }
+
+			lastErrorLevel = args[2]
+
+			return oldError(...)
+		end)
+
+		oldProtectedCall = hookfunction(pcall, function(...)
+			local results = { oldProtectedCall(...) }
+
+			if lastErrorLevel == 4 then
+				return false, "KeyHandler - Lycoris On Top"
+			elseif lastErrorLevel ~= nil then
+				return false, "\000"
+			end
+
+			lastErrorLevel = nil
+
+			return table.unpack(results)
+		end)
+
+		local thread = coroutine.create(func)
+		local results = table.pack(coroutine.resume(thread, ...))
+
+		if not results[1] then
+			return Logger.warn("Spoofed KeyHandler call failed to execute: %s", tostring(results[2]))
+		end
+
+		table.remove(results, 1)
+
+		results["n"] = nil
+
+		gameMetatable.__index = oldGameMetatableIndex
+
+		setreadonly(gameMetatable, true)
+
+		hookfunction(pcall, oldProtectedCall)
+
+		hookfunction(error, oldError)
+
+		hookfunction(getfenv, oldGetFunctionEnvironment)
+
+		return table.unpack(results)
+	end)
+
+	local keyHandlerTable = spoofedKeyHandlerCall(keyHandlerModule)
+
+	khGetKey = keyHandlerTable[1]
+
+	if typeof(keyHandlerTable) ~= "table" or typeof(khGetKey) ~= "function" then
+		return error("An internal error occurred while hooking. KeyHandler table is invalid.")
+	end
+
+	oldGetKey = hookfunction(
+		khGetKey,
+		LPH_NO_VIRTUALIZE(function(...)
+			return spoofedKeyHandlerCall(oldGetKey, ...)
+		end)
+	)
+
 	-- Okay, we're done.
 	Logger.warn("Client-side anticheat has been penetrated.")
 end
@@ -79781,6 +79910,10 @@ end
 ---Hooking detach.
 function Hooking.detach()
 	local localPlayer = playersService.LocalPlayer
+
+	if khGetKey and oldGetKey then
+		hookfunction(khGetKey, oldGetKey)
+	end
 
 	if oldPrint then
 		hookfunction(print, oldPrint)
